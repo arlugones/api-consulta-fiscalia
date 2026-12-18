@@ -165,6 +165,11 @@ class IncapsulaSession:
 
         # ── Funciones auxiliares ─────────────────────────────────────
 
+        def _is_bold_cell(td) -> bool:
+            """Indica si una celda tiene estilo font-weight: bold."""
+            style = (td.get("style") or "").lower()
+            return "font-weight" in style and "bold" in style
+
         def _parse_info_table(table) -> dict[str, str]:
             """Extrae pares clave-valor de la tabla de información del NDD."""
             info: dict[str, str] = {}
@@ -172,18 +177,35 @@ class IncapsulaSession:
             if not tbody:
                 return info
             for tr in tbody.find_all("tr"):
-                tds = tr.find_all("td")
-                texts = [td.get_text(strip=True) for td in tds]
-                # Filtrar celdas vacías (placeholder de imagen)
-                texts = [t for t in texts if t]
+                # Omitir únicamente la celda de imagen sin texto (placeholder de carpeta),
+                # preservando celdas de valor vacías (ej. ESTADO: seguido de <td></td>).
+                tds = [
+                    td
+                    for td in tr.find_all("td")
+                    if not (td.find("img") is not None and not td.get_text(strip=True))
+                ]
                 i = 0
-                while i < len(texts):
-                    label = texts[i].rstrip(":")
-                    if i + 1 < len(texts):
-                        info[label] = texts[i + 1]
+                while i < len(tds):
+                    td = tds[i]
+                    text = td.get_text(strip=True)
+                    is_bold = _is_bold_cell(td)
+                    next_is_value = i + 1 < len(tds) and not (
+                        is_bold and _is_bold_cell(tds[i + 1])
+                    )
+                    if next_is_value:
+                        label = text.rstrip(":").strip()
+                        value = tds[i + 1].get_text(strip=True)
+                        if label:
+                            info[label] = value
                         i += 2
                     else:
-                        info[label] = ""
+                        if ":" in text:
+                            label, value = text.split(":", 1)
+                            label = label.strip()
+                            if label:
+                                info[label] = value.strip()
+                        elif text:
+                            info[text] = ""
                         i += 1
             return info
 
